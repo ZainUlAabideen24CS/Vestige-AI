@@ -1,0 +1,13 @@
+# Place this file at: vestige-ai/docker-compose.prod.yml  (repo root, next to backend/)
+# Only the backend runs here. SQL = Azure SQL, vectors = Qdrant Cloud.
+services:
+  backend:
+    build:
+      context: ./backend
+    image: vestige-backend:latest
+    container_name: vestige-backend
+    env_file:
+      - ./backend/.env
+    ports:
+      - "8000:8000"
+    restart: unless-stopped

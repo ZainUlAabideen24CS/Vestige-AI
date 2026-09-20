@@ -1,0 +1,11 @@
+# Place this file at: vestige-ai/backend/.dockerignore
+venv/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+.git/
+.gitignore
+*.bacpac
+seed_admin.py
