@@ -14,7 +14,7 @@ from app.core.config import DATABASE_URL
 config = context.config
 
 # Set the database URL from our app's config (.env) instead of alembic.ini
-config.set_main_option("sqlalchemy.url", DATABASE_URL)
+config.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.

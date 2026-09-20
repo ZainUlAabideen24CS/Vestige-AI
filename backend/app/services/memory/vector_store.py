@@ -18,9 +18,11 @@ _client: QdrantClient | None = None
 def get_client() -> QdrantClient:
     global _client
     if _client is None:
-        q_url = os.getenv("QDRANT_URL", "http://localhost:6333")
-        _client = QdrantClient(url=q_url)
-        ensure_collection(_client)
+       q_url = os.getenv("QDRANT_URL", "http://localhost:6333")
+       q_key = os.getenv("QDRANT_API_KEY") or None
+       _client = QdrantClient(url=q_url, api_key=q_key, timeout=30)
+
+    ensure_collection(_client)
     return _client
 
 def ensure_collection(client: QdrantClient):
