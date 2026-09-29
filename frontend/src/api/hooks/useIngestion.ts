@@ -252,7 +252,7 @@ export function useUploadAudio() {
       }
 
       /*
-       * 5 minutes timeout.
+       * 30 minutes timeout.
        *
        * The request must successfully finish before
        * onSuccess runs.
@@ -264,7 +264,7 @@ export function useUploadAudio() {
         "/ingest/audio",
         form,
         {
-          timeout: 300000,
+          timeout: 1800000,
         }
       );
 
