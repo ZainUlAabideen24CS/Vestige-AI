@@ -18,6 +18,11 @@ MODEL = os.getenv(
     "gemini-3.6-flash",
 )
 
+FALLBACK_MODEL = os.getenv(
+    "GEMINI_TEXT_MODEL_FALLBACK",
+    "gemini-3.5-flash-lite",
+)
+
 # Retry behavior for transient server overload (503 UNAVAILABLE)
 MAX_RETRIES = 3
 RETRY_BASE_DELAY_SECONDS = 8.0
@@ -95,7 +100,8 @@ def _parse_json(text):
 def _fallback_mapping(turns):
     """
     Safe fallback if Gemini fails (including after retries are
-    exhausted on a persistent overload).
+    exhausted on a persistent overload, on both primary and
+    fallback models).
     """
 
     speakers = []
@@ -129,11 +135,11 @@ def _fallback_mapping(turns):
     return result
 
 
-def _call_gemini_with_retry(prompt: str):
+def _try_model_with_retry(prompt: str, model: str):
     """
-    Calls Gemini for speaker identification, automatically retrying
+    Calls Gemini with a specific model, automatically retrying
     on transient server overload (503 UNAVAILABLE) with increasing
-    backoff before giving up.
+    backoff before giving up on this model.
     """
 
     last_error = None
@@ -141,8 +147,13 @@ def _call_gemini_with_retry(prompt: str):
     for attempt in range(1, MAX_RETRIES + 1):
 
         try:
+            print(
+                f"[speaker_naming] Using model: {model} "
+                f"(attempt {attempt}/{MAX_RETRIES})"
+            )
+
             return client.models.generate_content(
-                model=MODEL,
+                model=model,
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     temperature=0.0,
@@ -167,6 +178,38 @@ def _call_gemini_with_retry(prompt: str):
             raise last_error
 
     raise last_error
+
+
+def _call_gemini_with_retry(prompt: str):
+    """
+    Calls Gemini for speaker identification. Tries the primary
+    model first; if it remains unavailable after retries, falls
+    back to a secondary model before giving up entirely.
+    """
+
+    try:
+        return _try_model_with_retry(prompt, MODEL)
+
+    except Exception as primary_error:
+        error_text = str(primary_error)
+        is_overload = "503" in error_text or "UNAVAILABLE" in error_text
+
+        if not is_overload:
+            raise primary_error
+
+        print(
+            f"[speaker_naming] Model {MODEL} remained unavailable "
+            f"after {MAX_RETRIES} attempts."
+        )
+        print(
+            f"[speaker_naming] Primary model {MODEL} is unavailable."
+        )
+        print(
+            f"[speaker_naming] Switching to fallback model: "
+            f"{FALLBACK_MODEL}"
+        )
+
+        return _try_model_with_retry(prompt, FALLBACK_MODEL)
 
 
 def map_speakers(
