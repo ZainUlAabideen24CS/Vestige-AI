@@ -28,6 +28,7 @@ export default function Ingest() {
   const [participants, setParticipants] = useState("");
   const [clientId, setClientId] = useState("");
   const [projectId, setProjectId] = useState("");
+  const [uploadProgress, setUploadProgress] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [selectedDocId, setSelectedDocId] = useState<number | null>(null);
@@ -56,11 +57,14 @@ export default function Ingest() {
     setFile(null);
     setTitle("");
     setParticipants("");
+    setUploadProgress(0);
     if (inputRef.current) inputRef.current.value = "";
   }
 
   function handleUpload() {
     if (!file) return;
+
+    setUploadProgress(0);
 
     if (mode === "document") {
       upload.mutate(
@@ -69,8 +73,11 @@ export default function Ingest() {
           sourceType,
           clientId: clientId ? Number(clientId) : undefined,
           projectId: projectId ? Number(projectId) : undefined,
+          onProgress: (percent) => setUploadProgress(percent),
         },
-        { onSuccess: resetForm }
+        {
+          onSuccess: resetForm,
+        }
       );
     } else {
       if (!title.trim()) return;
@@ -82,8 +89,11 @@ export default function Ingest() {
           participants: participants.trim() || undefined,
           clientId: clientId ? Number(clientId) : undefined,
           projectId: projectId ? Number(projectId) : undefined,
+          onProgress: (percent) => setUploadProgress(percent),
         },
-        { onSuccess: resetForm }
+        {
+          onSuccess: resetForm,
+        }
       );
     }
   }
@@ -235,6 +245,23 @@ export default function Ingest() {
             {uploading ? "Uploading..." : "Upload"}
           </button>
         </div>
+
+        {uploading && (
+          <div className="mt-3">
+            <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+              <span>
+                {uploadProgress < 100 ? "Uploading..." : "Processing..."}
+              </span>
+              <span>{uploadProgress}%</span>
+            </div>
+            <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-slate-900 transition-all duration-300"
+                style={{ width: `${uploadProgress}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         {(upload.isError || uploadAudio.isError) && (
           <p className="text-sm text-red-600 mt-3">

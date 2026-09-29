@@ -119,6 +119,7 @@ interface UploadArgs {
   sourceType: string;
   projectId?: number;
   clientId?: number;
+  onProgress?: (percent: number) => void;
 }
 
 export function useUpload() {
@@ -130,6 +131,7 @@ export function useUpload() {
       sourceType,
       projectId,
       clientId,
+      onProgress,
     }: UploadArgs) => {
       const form = new FormData();
 
@@ -165,7 +167,17 @@ export function useUpload() {
        */
       const res = await api.post<IngestionJob>(
         "/ingest/upload",
-        form
+        form,
+        {
+          onUploadProgress: (progressEvent) => {
+            if (onProgress && progressEvent.total) {
+              const percent = Math.round(
+                (progressEvent.loaded * 100) / progressEvent.total
+              );
+              onProgress(percent);
+            }
+          },
+        }
       );
 
       return res.data;
@@ -205,6 +217,7 @@ interface UploadAudioArgs {
   participants?: string;
   projectId?: number;
   clientId?: number;
+  onProgress?: (percent: number) => void;
 }
 
 export function useUploadAudio() {
@@ -217,6 +230,7 @@ export function useUploadAudio() {
       participants,
       projectId,
       clientId,
+      onProgress,
     }: UploadAudioArgs) => {
       const form = new FormData();
 
@@ -265,6 +279,14 @@ export function useUploadAudio() {
         form,
         {
           timeout: 1800000,
+          onUploadProgress: (progressEvent) => {
+            if (onProgress && progressEvent.total) {
+              const percent = Math.round(
+                (progressEvent.loaded * 100) / progressEvent.total
+              );
+              onProgress(percent);
+            }
+          },
         }
       );
 
