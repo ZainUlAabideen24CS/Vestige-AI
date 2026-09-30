@@ -34,11 +34,7 @@ from app.schemas.ingestion import (
     DocumentOut,
 )
 
-from app.services.jobs import (
-    process_document,
-    process_meeting,
-    reembed_meeting,
-)
+from app.services.job_queue import enqueue_job
 
 from app.services.ingestion.audio_converter import (
     convert_to_mp3,
@@ -541,13 +537,10 @@ async def upload(
         )
 
     # ========================================================
-    # START BACKGROUND PROCESSING
+    # ENQUEUE FOR PROCESSING
     # ========================================================
 
-    background.add_task(
-        process_document,
-        job.id,
-    )
+    enqueue_job("document", job.id)
 
     return job_response(
         db,
@@ -792,13 +785,10 @@ async def upload_audio(
         )
 
     # ========================================================
-    # START BACKGROUND PROCESSING
+    # ENQUEUE FOR PROCESSING
     # ========================================================
 
-    background.add_task(
-        process_meeting,
-        job.id,
-    )
+    enqueue_job("meeting", job.id)
 
     return job_response(
         db,
@@ -1061,10 +1051,7 @@ def correct_speaker(
 
     if updated:
 
-        background.add_task(
-            reembed_meeting,
-            meeting_id,
-        )
+        enqueue_job("reembed", meeting_id)
 
     return {
         "updated": updated,

@@ -7,12 +7,19 @@ from app.routes import auth, clients, projects, ingest, search, dashboard,worklo
 
 from app.services.ai.embeddings import get_model
 from app.services.ai.reranker import get_reranker
+from app.services.job_queue import start_worker
+
 get_model()
 get_reranker()
 
 
 
 app = FastAPI(title="Vestige AI")
+
+
+@app.on_event("startup")
+def _start_job_queue_worker():
+    start_worker()
 
 
 # CORS
