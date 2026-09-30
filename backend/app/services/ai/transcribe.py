@@ -27,6 +27,11 @@ VERIFY_MODEL = os.getenv(
     "gemini-3.6-flash",
 )
 
+VERIFY_FALLBACK_MODEL = os.getenv(
+    "GEMINI_TEXT_MODEL_FALLBACK",
+    "gemini-3.5-flash-lite",
+)
+
 VERIFY_TRANSCRIPT = (
     os.getenv(
         "GEMINI_VERIFY_TRANSCRIPT",
@@ -34,6 +39,10 @@ VERIFY_TRANSCRIPT = (
     ).lower()
     == "true"
 )
+
+# Retry behavior for transient server overload (503 UNAVAILABLE)
+VERIFY_MAX_RETRIES = 3
+VERIFY_RETRY_BASE_DELAY_SECONDS = 8.0
 
 
 # ============================================================
@@ -609,6 +618,106 @@ def _validate_verified_dialogues(
 
 
 # ============================================================
+# GEMINI VERIFICATION CALL WITH RETRY + FALLBACK
+# ============================================================
+
+def _try_verify_with_model(
+    uploaded_file,
+    prompt,
+    model,
+):
+    """
+    Calls Gemini for verification using a specific model,
+    automatically retrying on transient server overload
+    (503 UNAVAILABLE) with increasing backoff.
+    """
+
+    last_error = None
+
+    for attempt in range(1, VERIFY_MAX_RETRIES + 1):
+
+        try:
+            print(
+                f"[transcribe] Verifying with model: "
+                f"{model} (attempt {attempt}/{VERIFY_MAX_RETRIES})"
+            )
+
+            return client.models.generate_content(
+                model=model,
+                contents=[
+                    uploaded_file,
+                    prompt,
+                ],
+                config=types.GenerateContentConfig(
+                    temperature=0.0,
+                ),
+            )
+
+        except Exception as e:
+            last_error = e
+            error_text = str(e)
+            is_overload = "503" in error_text or "UNAVAILABLE" in error_text
+
+            if is_overload and attempt < VERIFY_MAX_RETRIES:
+                wait_time = VERIFY_RETRY_BASE_DELAY_SECONDS * attempt
+                print(
+                    f"[transcribe] Verification model overloaded "
+                    f"(attempt {attempt}/{VERIFY_MAX_RETRIES}), "
+                    f"retrying in {wait_time:.0f}s..."
+                )
+                time.sleep(wait_time)
+                continue
+
+            raise last_error
+
+    raise last_error
+
+
+def _call_verify_with_fallback(
+    uploaded_file,
+    prompt,
+):
+    """
+    Calls Gemini for transcript verification. Tries the primary
+    verification model first; if it remains unavailable after
+    retries, falls back to a secondary model before giving up.
+    """
+
+    try:
+        return _try_verify_with_model(
+            uploaded_file,
+            prompt,
+            VERIFY_MODEL,
+        )
+
+    except Exception as primary_error:
+        error_text = str(primary_error)
+        is_overload = "503" in error_text or "UNAVAILABLE" in error_text
+
+        if not is_overload:
+            raise primary_error
+
+        print(
+            f"[transcribe] Verification model {VERIFY_MODEL} "
+            f"remained unavailable after {VERIFY_MAX_RETRIES} attempts."
+        )
+        print(
+            f"[transcribe] Primary verification model "
+            f"{VERIFY_MODEL} is unavailable."
+        )
+        print(
+            f"[transcribe] Switching verification to "
+            f"fallback model: {VERIFY_FALLBACK_MODEL}"
+        )
+
+        return _try_verify_with_model(
+            uploaded_file,
+            prompt,
+            VERIFY_FALLBACK_MODEL,
+        )
+
+
+# ============================================================
 # GEMINI 3.6 VERIFICATION
 # ============================================================
 
@@ -617,7 +726,7 @@ def _verify_transcript_with_gemini(
     draft_dialogues,
 ):
     """
-    Gemini 3.6 Flash verifies the original audio.
+    Gemini verifies the original audio.
 
     IMPORTANT:
     This is NOT a translation step.
@@ -780,20 +889,9 @@ DRAFT TRANSCRIPT:
 
     try:
 
-        print(
-            f"[transcribe] Verifying transcript "
-            f"with {VERIFY_MODEL}..."
-        )
-
-        response = client.models.generate_content(
-            model=VERIFY_MODEL,
-            contents=[
-                uploaded_file,
-                prompt,
-            ],
-            config=types.GenerateContentConfig(
-                temperature=0.0,
-            ),
+        response = _call_verify_with_fallback(
+            uploaded_file,
+            prompt,
         )
 
         result_text = getattr(
