@@ -460,21 +460,50 @@ def _validate_verified_dialogues(
     original_dialogues,
 ):
     """
-    Validate Gemini 3.6 verification output.
+    Validate Gemini verification output.
 
-    The verifier is allowed to fix text,
-    but speaker identity and timestamps from
-    the original diarization are preferred.
+    IMPORTANT:
+    Speaker identity comes ONLY from the original diarization.
+
+    The verification model may:
+      - fix transcript text
+      - recover missing speech
+      - preserve chronological order
+
+    But it is NOT allowed to:
+      - create a new speaker
+      - rename an existing speaker
+      - introduce SPEAKER_03, SPEAKER_04, etc.
+
+    This prevents the verification model from creating
+    phantom speakers that were not present in the original
+    diarization.
     """
 
     if isinstance(data, dict):
-
-        data = data.get(
-            "segments"
-        )
+        data = data.get("segments")
 
     if not isinstance(data, list):
         return None
+
+    # ============================================================
+    # LOCK ORIGINAL SPEAKER SET
+    # ============================================================
+
+    original_speakers = []
+
+    for turn in original_dialogues:
+        label = turn.get("speaker_label")
+
+        if label and label not in original_speakers:
+            original_speakers.append(label)
+
+    allowed_speakers = set(original_speakers)
+
+    print(
+        "[transcribe] Locked original speakers: "
+        f"{original_speakers}"
+    )
 
     cleaned = []
 
@@ -493,59 +522,66 @@ def _validate_verified_dialogues(
         if not text:
             continue
 
-        # ----------------------------------------------------
-        # Speaker
-        # ----------------------------------------------------
+        # ========================================================
+        # SPEAKER
+        # ========================================================
 
-        speaker = item.get(
-            "speaker_label"
-        )
+        speaker = item.get("speaker_label")
 
         if not speaker:
-            speaker = item.get(
-                "speaker"
-            )
+            speaker = item.get("speaker")
 
-        if (
-            not speaker
-            and i < len(original_dialogues)
-        ):
-            speaker = (
-                original_dialogues[i]
-                .get(
-                    "speaker_label",
-                    "SPEAKER_UNKNOWN",
+        speaker = (
+            str(speaker).strip()
+            if speaker
+            else ""
+        )
+
+        # --------------------------------------------------------
+        # IMPORTANT:
+        # Never accept a speaker created by the verifier.
+        # Always use the original diarization speaker for the
+        # corresponding segment.
+        # --------------------------------------------------------
+
+        original_speaker = None
+
+        if i < len(original_dialogues):
+            original_speaker = (
+                original_dialogues[i].get(
+                    "speaker_label"
                 )
             )
 
+        # If verifier did not provide a speaker,
+        # use original speaker.
+        if not speaker:
+            speaker = original_speaker
+
+        # If verifier created an unknown/new speaker,
+        # reject it and restore the original speaker.
+        elif speaker not in allowed_speakers:
+            print(
+                "[transcribe] WARNING: Verification "
+                f"introduced unknown speaker '{speaker}' "
+                f"at segment {i}. "
+                f"Restoring original speaker "
+                f"'{original_speaker}'."
+            )
+
+            speaker = original_speaker
+
+        # Final safety fallback
         if not speaker:
             speaker = "SPEAKER_UNKNOWN"
 
-        speaker = str(
-            speaker
-        ).strip()
-
-        match = re.search(
-            r"(\d+)$",
-            speaker,
-        )
-
-        if match:
-
-            speaker = (
-                f"SPEAKER_"
-                f"{int(match.group(1)):02d}"
-            )
-
-        # ----------------------------------------------------
-        # Timestamps
-        # ----------------------------------------------------
+        # ========================================================
+        # TIMESTAMPS
+        # ========================================================
 
         if i < len(original_dialogues):
 
-            original = (
-                original_dialogues[i]
-            )
+            original = original_dialogues[i]
 
             start = float(
                 original.get(
@@ -573,7 +609,6 @@ def _validate_verified_dialogues(
                     )
                     or 0.0
                 )
-
             except Exception:
                 start = 0.0
 
@@ -585,7 +620,6 @@ def _validate_verified_dialogues(
                     )
                     or 0.0
                 )
-
             except Exception:
                 end = 0.0
 
@@ -601,8 +635,44 @@ def _validate_verified_dialogues(
     if not cleaned:
         return None
 
-    return cleaned
+    # ============================================================
+    # FINAL SAFETY CHECK
+    # ============================================================
 
+    final_speakers = sorted(
+        {
+            turn.get("speaker_label")
+            for turn in cleaned
+            if turn.get("speaker_label")
+        }
+    )
+
+    unexpected = [
+        speaker
+        for speaker in final_speakers
+        if speaker not in allowed_speakers
+    ]
+
+    if unexpected:
+        print(
+            "[transcribe] WARNING: Unexpected speakers "
+            f"remained after validation: {unexpected}"
+        )
+
+        # Remove any impossible speaker as final protection
+        cleaned = [
+            turn
+            for turn in cleaned
+            if turn.get("speaker_label")
+            in allowed_speakers
+        ]
+
+    print(
+        "[transcribe] Verified speakers locked to: "
+        f"{sorted(allowed_speakers)}"
+    )
+
+    return cleaned
 
 # ============================================================
 # GEMINI VERIFICATION CALL WITH RETRY + FALLBACK
