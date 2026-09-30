@@ -213,11 +213,18 @@ def _normalize_speaker(
     speaker_map,
 ):
     """
-    Convert Gemini speaker IDs into:
+    Convert Gemini speaker IDs into sequential labels:
 
         SPEAKER_00
         SPEAKER_01
         SPEAKER_02
+
+    IMPORTANT:
+    We always assign numbers in order of first appearance,
+    regardless of any raw numeric suffix Gemini attaches
+    (e.g. "speaker_16"). This prevents display artifacts
+    like "Speaker 16" or "Speaker 22" when only 2-4 people
+    are actually speaking.
     """
 
     if raw_speaker is None:
@@ -228,34 +235,14 @@ def _normalize_speaker(
     if not raw:
         return "SPEAKER_UNKNOWN"
 
-    # Examples:
-    # spk_0
-    # speaker_1
-    # SPEAKER_02
-    # speaker2
-
-    match = re.search(
-        r"(\d+)$",
-        raw,
-    )
-
-    if match:
-
-        number = int(
-            match.group(1)
+    if raw not in speaker_map:
+        speaker_map[raw] = len(
+            speaker_map
         )
 
-    else:
+    number = speaker_map[raw]
 
-        if raw not in speaker_map:
-            speaker_map[raw] = len(
-                speaker_map
-            )
-
-        number = speaker_map[raw]
-
-    return f"SPEAKER_{number:02d}"
-
+    return f"SPEAKER_{number:02d}"    
 
 # ============================================================
 # EXTRACT DIARIZED TRANSCRIPTION
