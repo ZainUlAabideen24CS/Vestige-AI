@@ -98,6 +98,17 @@ export default function Ingest() {
     }
   }
 
+  function getUploadErrorMessage(): string {
+    const error = upload.error || uploadAudio.error;
+    const backendMessage = (error as any)?.response?.data?.detail;
+
+    if (backendMessage) {
+      return backendMessage;
+    }
+
+    return "Upload failed. Please try again.";
+  }
+
   return (
     <main className="p-3 sm:p-6 lg:p-8 max-w-5xl mx-auto w-full overflow-x-hidden">
       <h2 className="text-lg sm:text-xl font-medium mb-4">Ingest</h2>
@@ -265,9 +276,7 @@ export default function Ingest() {
 
         {(upload.isError || uploadAudio.isError) && (
           <p className="text-sm text-red-600 mt-3">
-            {mode === "document"
-              ? "Upload failed. Allowed types: .txt, .md, .csv, .json"
-              : "Upload failed. Allowed types: .mp3, .mp4, .wav, .m4a, .ogg, .flac"}
+            {getUploadErrorMessage()}
           </p>
         )}
       </div>
