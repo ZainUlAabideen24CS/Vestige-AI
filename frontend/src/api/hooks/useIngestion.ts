@@ -120,6 +120,7 @@ interface UploadArgs {
   projectId?: number;
   clientId?: number;
   onProgress?: (percent: number) => void;
+  signal?: AbortSignal; // <-- added
 }
 
 export function useUpload() {
@@ -132,6 +133,7 @@ export function useUpload() {
       projectId,
       clientId,
       onProgress,
+      signal, // <-- added
     }: UploadArgs) => {
       const form = new FormData();
 
@@ -169,6 +171,7 @@ export function useUpload() {
         "/ingest/upload",
         form,
         {
+          signal, // <-- added: lets the upload be cancelled
           onUploadProgress: (progressEvent) => {
             if (onProgress && progressEvent.total) {
               const percent = Math.round(
@@ -218,6 +221,7 @@ interface UploadAudioArgs {
   projectId?: number;
   clientId?: number;
   onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
 }
 
 export function useUploadAudio() {
@@ -231,54 +235,31 @@ export function useUploadAudio() {
       projectId,
       clientId,
       onProgress,
+      signal,
     }: UploadAudioArgs) => {
       const form = new FormData();
 
-      form.append(
-        "file",
-        file
-      );
-
-      form.append(
-        "title",
-        title
-      );
+      form.append("file", file);
+      form.append("title", title);
 
       if (participants) {
-        form.append(
-          "participants",
-          participants
-        );
+        form.append("participants", participants);
       }
 
       if (projectId !== undefined) {
-        form.append(
-          "project_id",
-          String(projectId)
-        );
+        form.append("project_id", String(projectId));
       }
 
       if (clientId !== undefined) {
-        form.append(
-          "client_id",
-          String(clientId)
-        );
+        form.append("client_id", String(clientId));
       }
 
-      /*
-       * 30 minutes timeout.
-       *
-       * The request must successfully finish before
-       * onSuccess runs.
-       *
-       * If upload/conversion fails, mutation fails and
-       * meetings query is NOT invalidated.
-       */
       const res = await api.post<IngestionJob>(
         "/ingest/audio",
         form,
         {
           timeout: 1800000,
+          signal,
           onUploadProgress: (progressEvent) => {
             if (onProgress && progressEvent.total) {
               const percent = Math.round(
@@ -293,29 +274,10 @@ export function useUploadAudio() {
       return res.data;
     },
 
-    /*
-     * IMPORTANT:
-     *
-     * Only after successful meeting upload:
-     *
-     * 1. Refresh jobs
-     * 2. Refresh meetings
-     * 3. Refresh dashboard
-     *
-     * There is NO optimistic meeting insertion.
-     */
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ["jobs"],
-      });
-
-      await queryClient.invalidateQueries({
-        queryKey: ["meetings"],
-      });
-
-      await queryClient.invalidateQueries({
-        queryKey: ["dashboard"],
-      });
+      await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      await queryClient.invalidateQueries({ queryKey: ["meetings"] });
+      await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 }
