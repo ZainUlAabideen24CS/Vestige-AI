@@ -71,7 +71,7 @@ def answer_question(
 
     hits = search(
         vector,
-        limit=15,
+        limit=8,
         client_id=client_id,
         project_id=project_id,
         allowed_projects=allowed_projects,
