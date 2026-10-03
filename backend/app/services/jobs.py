@@ -13,6 +13,11 @@ from app.services.ai.transcribe import transcribe
 from app.services.ai.speaker_naming import map_speakers
 from app.services.ai.llm import generate_summary
 
+from app.services.ai.action_items import extract_action_items
+from app.models.action_item import ActionItem
+from app.models.project_member import ProjectMember
+from app.models.user import User
+
 from app.services.ingestion.chunker import (
     chunk_text,
     chunk_turns,
@@ -22,6 +27,111 @@ from app.services.memory.vector_store import (
     store_chunks,
     delete_document_chunks,
 )
+
+# ============================================================
+# ACTION ITEMS HELPER
+# ============================================================
+
+def _save_action_items(
+    db,
+    text: str,
+    project_id: int | None,
+    meeting_id: int | None,
+    document_id: int | None,
+    created_by: int | None,
+):
+    """
+    Extracts and saves action items from meeting/document
+    text, matching mentioned names to real user accounts
+    among the project's members.
+    """
+
+    if not text or not project_id:
+        return
+
+    try:
+
+        # ----------------------------------------------------
+        # Candidate names: project members + manager
+        # ----------------------------------------------------
+
+        member_user_ids = [
+            row[0]
+            for row in (
+                db.query(ProjectMember.user_id)
+                .filter(ProjectMember.project_id == project_id)
+                .filter(ProjectMember.removed_at.is_(None))
+                .all()
+            )
+        ]
+
+        candidates = (
+            db.query(User)
+            .filter(User.id.in_(member_user_ids))
+            .all()
+            if member_user_ids
+            else []
+        )
+
+        name_to_user = {
+            c.full_name.strip().lower(): c
+            for c in candidates
+            if c.full_name
+        }
+
+        candidate_names = [c.full_name for c in candidates]
+
+        # ----------------------------------------------------
+        # Extract via Gemini
+        # ----------------------------------------------------
+
+        items = extract_action_items(
+            text,
+            candidate_names,
+        )
+
+        if not items:
+            return
+
+        for item in items:
+
+            assigned_user_id = None
+            assigned_name_raw = item.get("assigned_name")
+
+            if assigned_name_raw:
+
+                matched = name_to_user.get(
+                    assigned_name_raw.strip().lower()
+                )
+
+                if matched:
+                    assigned_user_id = matched.id
+
+            action_item = ActionItem(
+                description=item["description"],
+                status="pending",
+                project_id=project_id,
+                meeting_id=meeting_id,
+                document_id=document_id,
+                assigned_user_id=assigned_user_id,
+                assigned_name_raw=assigned_name_raw,
+                created_by=created_by,
+            )
+
+            db.add(action_item)
+
+        db.commit()
+
+        print(
+            f"[JOBS] Saved {len(items)} action items "
+            f"for project {project_id}."
+        )
+
+    except Exception as e:
+
+        print(
+            f"[JOBS] Action item extraction/save failed: {e}"
+        )
 
 
 
@@ -493,6 +603,23 @@ def process_meeting(job_id: int):
         job.progress = 70
         db.commit()
 
+                # =====================================================
+        # 8C. EXTRACT ACTION ITEMS
+        # =====================================================
+
+        print(
+            "[JOBS] Extracting action items..."
+        )
+
+        _save_action_items(
+            db,
+            text=meeting.transcript,
+            project_id=meeting.project_id,
+            meeting_id=meeting.id,
+            document_id=None,
+            created_by=meeting.uploaded_by,
+        )
+
         # =====================================================
         # 9. CREATE RAG CHUNKS
         # =====================================================
@@ -762,6 +889,23 @@ def process_document(job_id: int):
             doc.summary = None
 
         db.commit()
+
+                # =====================================================
+        # EXTRACT ACTION ITEMS
+        # =====================================================
+
+        print(
+            "[JOBS] Extracting action items..."
+        )
+
+        _save_action_items(
+            db,
+            text=text,
+            project_id=doc.project_id,
+            meeting_id=None,
+            document_id=doc.id,
+            created_by=doc.uploaded_by,
+        )
 
         # =====================================================
         # CHUNK
