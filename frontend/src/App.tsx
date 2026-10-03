@@ -13,6 +13,7 @@ import Search from "./pages/Search";
 import Dashboard from "./pages/Dashboard";
 import WorkLogs from "./pages/WorkLogs";
 import Members from "./pages/Members";
+import MyTasks from "./pages/MyTasks";
 
 export default function App() {
   return (
@@ -107,6 +108,14 @@ export default function App() {
   element={
     <RequireAuth>
       <Members />
+    </RequireAuth>
+  }
+/>
+      <Route
+  path="/my-tasks"
+  element={
+    <RequireAuth>
+      <MyTasks />
     </RequireAuth>
   }
 />

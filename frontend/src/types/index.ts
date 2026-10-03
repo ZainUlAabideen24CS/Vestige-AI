@@ -157,3 +157,16 @@ export interface Meeting {
   summary: string | null;   // ADD THIS
   created_at: string;
 }
+
+export interface ActionItem {
+  id: number;
+  description: string;
+  status: string; // "pending" | "in_progress" | "done"
+  project_id: number | null;
+  meeting_id: number | null;
+  document_id: number | null;
+  assigned_user_id: number | null;
+  assigned_name: string | null;
+  created_at: string;
+  updated_at: string;
+}

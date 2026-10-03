@@ -11,6 +11,7 @@ import {
   Upload,
   Search,
   ClipboardList,
+  CheckSquare,
   LogOut,
   Menu,
   X,
@@ -20,7 +21,7 @@ import {
 import { useCurrentUser } from "../api/hooks/useCurrentUser";
 import VestigeLogo from "../components/VestigeLogo";
 
-const navItems = [
+  const navItems = [
   {
     to: "/dashboard",
     label: "Dashboard",
@@ -51,6 +52,12 @@ const navItems = [
     label: "Work Logs",
     icon: ClipboardList,
   },
+  {
+    to: "/my-tasks",
+    label: "My Tasks",
+    icon: CheckSquare,
+  },
+];
 ];
 
 export default function Layout({
