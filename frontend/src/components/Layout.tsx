@@ -1,9 +1,6 @@
 import { useState } from "react";
-
 import { NavLink, useNavigate } from "react-router-dom";
-
 import { useQueryClient } from "@tanstack/react-query";
-
 import {
   LayoutDashboard,
   Users,
@@ -17,11 +14,10 @@ import {
   X,
   ChevronDown,
 } from "lucide-react";
-
 import { useCurrentUser } from "../api/hooks/useCurrentUser";
 import VestigeLogo from "../components/VestigeLogo";
 
-  const navItems = [
+const navItems = [
   {
     to: "/dashboard",
     label: "Dashboard",
@@ -58,7 +54,6 @@ import VestigeLogo from "../components/VestigeLogo";
     icon: CheckSquare,
   },
 ];
-];
 
 export default function Layout({
   children,
@@ -66,9 +61,7 @@ export default function Layout({
   children: React.ReactNode;
 }) {
   const { data: me, isLoading } = useCurrentUser();
-
   const navigate = useNavigate();
-
   const queryClient = useQueryClient();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -76,9 +69,7 @@ export default function Layout({
 
   function signOut() {
     localStorage.removeItem("token");
-
     queryClient.clear();
-
     navigate("/login");
   }
 
@@ -96,9 +87,7 @@ export default function Layout({
 
   return (
     <div className="min-h-screen w-full min-w-0 overflow-x-hidden bg-slate-50 text-slate-900">
-      {/* =========================================================
-          MOBILE HEADER
-      ========================================================= */}
+      {/* Mobile Header */}
       <header className="fixed inset-x-0 top-0 z-40 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 shadow-sm lg:hidden">
         <VestigeLogo variant="mobile" showTagline={false} />
 
@@ -116,9 +105,7 @@ export default function Layout({
         </button>
       </header>
 
-      {/* =========================================================
-          MOBILE OVERLAY
-      ========================================================= */}
+      {/* Mobile Overlay */}
       {mobileMenuOpen && (
         <button
           type="button"
@@ -128,9 +115,7 @@ export default function Layout({
         />
       )}
 
-      {/* =========================================================
-          SIDEBAR
-      ========================================================= */}
+      {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 flex w-64 transform flex-col bg-[#071a31] shadow-2xl transition-transform duration-200 lg:translate-x-0 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
@@ -222,9 +207,7 @@ export default function Layout({
           )}
         </nav>
 
-        {/* =========================================================
-            SIDEBAR BOTTOM
-        ========================================================= */}
+        {/* Sidebar Bottom */}
         <div className="border-t border-white/10 p-3">
           <div className="mb-2 rounded-xl bg-white/5 px-3 py-3">
             <div className="flex items-center gap-3">
@@ -250,21 +233,15 @@ export default function Layout({
             className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400 transition hover:bg-red-500/10 hover:text-red-400"
           >
             <LogOut className="h-[18px] w-[18px]" strokeWidth={1.8} />
-
             <span>Sign out</span>
           </button>
         </div>
       </aside>
 
-      {/* =========================================================
-          MAIN AREA
-      ========================================================= */}
+      {/* Main Area */}
       <div className="lg:pl-64">
-        {/* =======================================================
-            DESKTOP TOPBAR
-        ======================================================= */}
+        {/* Desktop Topbar */}
         <header className="hidden h-16 items-center justify-between border-b border-slate-200 bg-white px-8 lg:flex">
-          {/* Left */}
           <div>
             <p className="text-sm font-semibold text-slate-800">
               Business Knowledge Workspace
@@ -275,19 +252,17 @@ export default function Layout({
             </p>
           </div>
 
-          {/* Right */}
+          {/* Profile */}
           <div className="relative">
             <button
               type="button"
               onClick={() => setProfileOpen((value) => !value)}
               className="flex items-center gap-3 rounded-xl px-2 py-1.5 transition hover:bg-slate-50"
             >
-              {/* Avatar */}
               <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
                 {initials}
               </div>
 
-              {/* User */}
               <div className="text-left">
                 <p className="max-w-[180px] truncate text-sm font-semibold text-slate-800">
                   {me?.full_name || "User"}
@@ -314,7 +289,6 @@ export default function Layout({
                   className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm text-slate-600 transition hover:bg-red-50 hover:text-red-600"
                 >
                   <LogOut className="h-4 w-4" />
-
                   <span>Sign out</span>
                 </button>
               </div>
@@ -322,9 +296,7 @@ export default function Layout({
           </div>
         </header>
 
-        {/* =======================================================
-            PAGE CONTENT
-        ======================================================= */}
+        {/* Page Content */}
         <main className="min-h-[calc(100vh-4rem)] pt-16 lg:pt-0">
           {children}
         </main>
