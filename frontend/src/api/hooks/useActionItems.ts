@@ -52,6 +52,29 @@ export function useAllActionItems(projectId?: number) {
 }
 
 // ============================================================
+// NEEDS CONFIRMATION (admin / manager)
+// ============================================================
+
+export function useNeedsConfirmation(projectId?: number) {
+  return useQuery({
+    queryKey: ["action-items", "needs-confirmation", projectId],
+
+    queryFn: async () => {
+      const res = await api.get<ActionItem[]>(
+        "/action-items/needs-confirmation",
+        {
+          params: projectId ? { project_id: projectId } : {},
+        }
+      );
+
+      return res.data;
+    },
+
+    refetchInterval: 10000,
+  });
+}
+
+// ============================================================
 // UPDATE STATUS
 // ============================================================
 
@@ -69,6 +92,37 @@ export function useUpdateActionItemStatus() {
       const res = await api.patch<ActionItem>(
         `/action-items/${id}`,
         { status }
+      );
+
+      return res.data;
+    },
+
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["action-items"],
+      });
+    },
+  });
+}
+
+// ============================================================
+// CONFIRM ASSIGNMENT
+// ============================================================
+
+export function useConfirmAssignment() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      id,
+      assignedUserId,
+    }: {
+      id: number;
+      assignedUserId: number;
+    }) => {
+      const res = await api.patch<ActionItem>(
+        `/action-items/${id}/confirm`,
+        { assigned_user_id: assignedUserId }
       );
 
       return res.data;

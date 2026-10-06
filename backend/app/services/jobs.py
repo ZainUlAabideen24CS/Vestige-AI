@@ -16,6 +16,7 @@ from app.services.ai.llm import generate_summary
 from app.services.ai.action_items import extract_action_items
 from app.models.action_item import ActionItem
 from app.models.project_member import ProjectMember
+from app.models.project import Project
 from app.models.user import User
 
 from app.services.ingestion.chunker import (
@@ -43,7 +44,9 @@ def _save_action_items(
     """
     Extracts and saves action items from meeting/document
     text, matching mentioned names to real user accounts
-    among the project's members.
+    among the project's members (Employees / Project
+    Managers). Anyone else mentioned is treated as a Client
+    by the AI and is never assigned a task.
     """
 
     if not text or not project_id:
@@ -51,19 +54,23 @@ def _save_action_items(
 
     try:
 
+        project = db.get(Project, project_id)
+
         # ----------------------------------------------------
-        # Candidate names: project members + manager
+        # Known internal team: project members + manager
         # ----------------------------------------------------
 
-        member_user_ids = [
-            row[0]
-            for row in (
-                db.query(ProjectMember.user_id)
-                .filter(ProjectMember.project_id == project_id)
-                .filter(ProjectMember.removed_at.is_(None))
-                .all()
-            )
-        ]
+        member_rows = (
+            db.query(ProjectMember.user_id)
+            .filter(ProjectMember.project_id == project_id)
+            .filter(ProjectMember.removed_at.is_(None))
+            .all()
+        )
+
+        member_user_ids = {row[0] for row in member_rows}
+
+        if project and project.manager_id:
+            member_user_ids.add(project.manager_id)
 
         candidates = (
             db.query(User)
@@ -79,7 +86,17 @@ def _save_action_items(
             if c.full_name
         }
 
-        candidate_names = [c.full_name for c in candidates]
+        known_people = [
+            {
+                "name": c.full_name,
+                "role": (
+                    "Project Manager"
+                    if project and c.id == project.manager_id
+                    else "Employee"
+                ),
+            }
+            for c in candidates
+        ]
 
         # ----------------------------------------------------
         # Extract via Gemini
@@ -87,7 +104,7 @@ def _save_action_items(
 
         items = extract_action_items(
             text,
-            candidate_names,
+            known_people,
         )
 
         if not items:
@@ -97,6 +114,7 @@ def _save_action_items(
 
             assigned_user_id = None
             assigned_name_raw = item.get("assigned_name")
+            confidence = item.get("confidence", "low")
 
             if assigned_name_raw:
 
@@ -107,14 +125,26 @@ def _save_action_items(
                 if matched:
                     assigned_user_id = matched.id
 
+            # A task "needs confirmation" when confidence is
+            # low, OR when confidence is high but we still
+            # could not match a real user account.
+            needs_confirmation = (
+                confidence != "high"
+                or assigned_user_id is None
+            )
+
             action_item = ActionItem(
                 description=item["description"],
                 status="pending",
                 project_id=project_id,
                 meeting_id=meeting_id,
                 document_id=document_id,
-                assigned_user_id=assigned_user_id,
+                assigned_user_id=(
+                    None if needs_confirmation else assigned_user_id
+                ),
                 assigned_name_raw=assigned_name_raw,
+                confidence=confidence,
+                needs_confirmation=needs_confirmation,
                 created_by=created_by,
             )
 
@@ -132,7 +162,6 @@ def _save_action_items(
         print(
             f"[JOBS] Action item extraction/save failed: {e}"
         )
-
 
 
 # ============================================================

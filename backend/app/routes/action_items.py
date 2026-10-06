@@ -5,7 +5,11 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_db, get_current_user
-from app.core.permission import accessible_project_ids, can_access_project
+from app.core.permission import (
+    accessible_project_ids,
+    can_access_project,
+    can_manage_project_members,
+)
 
 from app.models.user import User
 from app.models.action_item import ActionItem
@@ -19,6 +23,10 @@ router = APIRouter(
 
 class StatusUpdate(BaseModel):
     status: str  # pending | in_progress | done
+
+
+class ConfirmAssignment(BaseModel):
+    assigned_user_id: int
 
 
 def action_item_response(db: Session, item: ActionItem):
@@ -42,6 +50,8 @@ def action_item_response(db: Session, item: ActionItem):
         "document_id": item.document_id,
         "assigned_user_id": item.assigned_user_id,
         "assigned_name": assigned_name,
+        "confidence": item.confidence,
+        "needs_confirmation": item.needs_confirmation,
         "created_at": item.created_at,
         "updated_at": item.updated_at,
     }
@@ -57,12 +67,15 @@ def my_action_items(
     user: User = Depends(get_current_user),
 ):
     """
-    Returns action items assigned to the current user only.
+    Returns action items confidently assigned to the current
+    user. Items still awaiting confirmation are not shown
+    here.
     """
 
     items = (
         db.query(ActionItem)
         .filter(ActionItem.assigned_user_id == user.id)
+        .filter(ActionItem.needs_confirmation.is_(False))
         .order_by(ActionItem.created_at.desc())
         .all()
     )
@@ -115,6 +128,102 @@ def list_action_items(
 
 
 # ============================================================
+# NEEDS CONFIRMATION (ADMIN / PROJECT MANAGER)
+# ============================================================
+
+@router.get("/needs-confirmation")
+def list_needs_confirmation(
+    project_id: int | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """
+    Tasks the AI could not confidently assign. Only visible
+    to people who can manage the relevant project (Admin or
+    Project Manager).
+    """
+
+    q = db.query(ActionItem).filter(
+        ActionItem.needs_confirmation.is_(True)
+    )
+
+    if project_id is not None:
+
+        if not can_manage_project_members(db, user, project_id):
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have access to this project",
+            )
+
+        q = q.filter(ActionItem.project_id == project_id)
+
+    else:
+
+        if user.role != "admin":
+
+            allowed = accessible_project_ids(db, user)
+
+            if not allowed:
+                return []
+
+            # Only projects this user can actually manage.
+            manageable = [
+                pid for pid in allowed
+                if can_manage_project_members(db, user, pid)
+            ]
+
+            if not manageable:
+                return []
+
+            q = q.filter(ActionItem.project_id.in_(manageable))
+
+    items = q.order_by(ActionItem.created_at.desc()).all()
+
+    return [action_item_response(db, i) for i in items]
+
+
+# ============================================================
+# CONFIRM ASSIGNMENT (ADMIN / PROJECT MANAGER)
+# ============================================================
+
+@router.patch("/{item_id}/confirm")
+def confirm_assignment(
+    item_id: int,
+    payload: ConfirmAssignment,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+
+    item = db.get(ActionItem, item_id)
+
+    if not item:
+        raise HTTPException(status_code=404, detail="Action item not found")
+
+    if not item.project_id or not can_manage_project_members(
+        db, user, item.project_id
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have permission to confirm this task",
+        )
+
+    assigned_user = db.get(User, payload.assigned_user_id)
+
+    if not assigned_user:
+        raise HTTPException(status_code=400, detail="User not found")
+
+    item.assigned_user_id = payload.assigned_user_id
+    item.needs_confirmation = False
+    item.confidence = "confirmed"
+    item.assigned_by = user.id
+    item.updated_at = datetime.now(timezone.utc)
+
+    db.commit()
+
+    return action_item_response(db, item)
+
+
+# ============================================================
 # UPDATE STATUS
 # ============================================================
 
@@ -134,8 +243,6 @@ def update_status(
     if payload.status not in ("pending", "in_progress", "done"):
         raise HTTPException(status_code=400, detail="Invalid status")
 
-    # Only the assigned user, admin, or someone with project
-    # access can update.
     is_owner = item.assigned_user_id == user.id
 
     has_project_access = (

@@ -167,6 +167,8 @@ export interface ActionItem {
   document_id: number | null;
   assigned_user_id: number | null;
   assigned_name: string | null;
+  confidence: string | null; // "high" | "low" | "confirmed"
+  needs_confirmation: boolean;
   created_at: string;
   updated_at: string;
 }

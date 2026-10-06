@@ -126,40 +126,54 @@ def _call_with_fallback(prompt: str):
 
 def extract_action_items(
     text: str,
-    candidate_names: list[str],
+    known_people: list[dict],
 ):
     """
     Extract action items (to-do tasks) from a meeting
     transcript or document text.
 
-    candidate_names: full names of people who have access
-    to this project (from project members / users), used
-    so Gemini can match mentioned names to real accounts
-    instead of guessing.
+    known_people: list of {"name": str, "role": str}
+        role is one of: "Employee", "Project Manager"
+        These are the ONLY people who can be assigned tasks.
+        Anyone else mentioned in the text is assumed to be
+        a Client (an external person, not someone who does
+        implementation work).
 
     Returns a list of:
         {
             "description": "...",
             "assigned_name": "Uzair" | None,
+            "confidence": "high" | "low",
         }
     """
 
     if not text or not text.strip():
         return []
 
-    names_text = (
-        ", ".join(candidate_names)
-        if candidate_names
-        else "No known project members provided."
-    )
+    if known_people:
+        people_lines = "\n".join(
+            f"- {p['name']} ({p['role']})"
+            for p in known_people
+        )
+    else:
+        people_lines = "No known employees were provided."
 
     prompt = f"""
 You are extracting action items (to-do tasks) from a
-meeting transcript or business document.
+meeting transcript or business document, and deciding
+who on the internal team should do each task.
 
-KNOWN PEOPLE WHO MAY BE ASSIGNED TASKS:
+KNOWN INTERNAL TEAM (Employees / Project Managers who can
+be assigned tasks):
 
-{names_text}
+{people_lines}
+
+Anyone mentioned in the text who is NOT in this list is a
+CLIENT (an external person). Clients do not personally do
+implementation work (coding, fixing bugs, writing documents,
+configuring systems, etc). When a client asks for something
+to be done, that work must be assigned to one of the KNOWN
+INTERNAL TEAM members above, based on context.
 
 TEXT:
 
@@ -167,41 +181,67 @@ TEXT:
 
 INSTRUCTIONS:
 
-1. Find every concrete task, action, or commitment someone
-   needs to do. Examples:
-   "Uzair will work on the backend"
-   "Ahmed needs to send the invoice"
-   "I will follow up with the client next week"
+1. Find every concrete task, action, or commitment that the
+   internal team needs to do. This includes:
+   - Someone saying they will personally do something
+     ("Uzair will work on the backend")
+   - One team member assigning another a task
+     ("Ramzan, you handle the invoice")
+   - A CLIENT requesting work to be done
+     ("Change the button and fix the login issue" said by
+     a client -> this is implementation work for the team,
+     NOT a task for the client themselves)
 
 2. For each action item, write a short, clear description
    in English, regardless of the transcript's language.
 
-3. If the task is clearly assigned to one of the KNOWN
-   PEOPLE listed above (by name, or by them speaking in
-   first person about something they will do), set
-   "assigned_name" to their exact name as it appears in
-   the KNOWN PEOPLE list.
+3. Decide who from the KNOWN INTERNAL TEAM should do it:
 
-4. If no clear person is identified, set "assigned_name"
-   to null.
+   a) If a specific person is named explicitly or clearly
+      implied ("Awais, you will do this"), use their exact
+      name from the KNOWN INTERNAL TEAM list, and set
+      confidence to "high".
 
-5. Do not invent tasks that are not mentioned.
+   b) If a CLIENT requests work and exactly one internal
+      team member is clearly the right fit based on context
+      (e.g. only one developer present, or the conversation
+      makes it obvious), assign it to them with confidence
+      "high".
 
-6. Do not include vague statements ("we should think about
+   c) If a CLIENT requests work and it is NOT clear which
+      internal team member should do it (e.g. multiple
+      employees present with no clear owner, or no strong
+      contextual signal), still extract the task, set
+      "assigned_name" to your best guess (or null if you
+      truly cannot guess), and set confidence to "low".
+
+   d) Never assign a task to a CLIENT. Tasks are always
+      done by someone from the KNOWN INTERNAL TEAM.
+
+   e) Never guess an assignment with high confidence just
+      because someone's name was mentioned in a different
+      context. Only use "high" confidence when the evidence
+      is clear and direct.
+
+4. Do not invent tasks that are not mentioned or implied.
+
+5. Do not include vague statements ("we should think about
    this") unless they describe a concrete follow-up action.
 
-7. Keep descriptions concise (under 20 words each).
+6. Keep descriptions concise (under 20 words each).
 
 Return ONLY valid JSON, an array:
 
 [
   {{
-    "description": "Prepare the client invoice for October",
-    "assigned_name": "Ahmed"
+    "description": "Fix the login issue on the client portal",
+    "assigned_name": "Awais",
+    "confidence": "high"
   }},
   {{
-    "description": "Set up the staging server",
-    "assigned_name": null
+    "description": "Prepare the client invoice for October",
+    "assigned_name": "Ahmed",
+    "confidence": "low"
   }}
 ]
 
@@ -251,10 +291,18 @@ If there are no action items, return an empty array: []
                 if not assigned_name:
                     assigned_name = None
 
+            confidence = str(
+                item.get("confidence", "low")
+            ).strip().lower()
+
+            if confidence not in ("high", "low"):
+                confidence = "low"
+
             results.append(
                 {
                     "description": description,
                     "assigned_name": assigned_name,
+                    "confidence": confidence,
                 }
             )
 
