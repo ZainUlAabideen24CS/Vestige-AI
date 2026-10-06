@@ -75,7 +75,7 @@ def my_action_items(
     items = (
         db.query(ActionItem)
         .filter(ActionItem.assigned_user_id == user.id)
-        .filter(ActionItem.needs_confirmation.is_(False))
+        .filter(ActionItem.needs_confirmation == False)
         .order_by(ActionItem.created_at.desc())
         .all()
     )
@@ -142,9 +142,8 @@ def list_needs_confirmation(
     to people who can manage the relevant project (Admin or
     Project Manager).
     """
-
     q = db.query(ActionItem).filter(
-        ActionItem.needs_confirmation.is_(True)
+        ActionItem.needs_confirmation == True
     )
 
     if project_id is not None:
