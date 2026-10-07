@@ -19,6 +19,8 @@ from app.models.project_member import ProjectMember
 from app.models.project import Project
 from app.models.user import User
 
+from app.services.email_service import send_task_assigned_email
+
 from app.services.ingestion.chunker import (
     chunk_text,
     chunk_turns,
@@ -47,6 +49,11 @@ def _save_action_items(
     among the project's members (Employees / Project
     Managers). Anyone else mentioned is treated as a Client
     by the AI and is never assigned a task.
+
+    SAFETY: if more than one project member shares the same
+    full name, we never auto-assign by name alone — the task
+    is marked as needing confirmation so a human picks the
+    correct person.
     """
 
     if not text or not project_id:
@@ -80,11 +87,19 @@ def _save_action_items(
             else []
         )
 
-        name_to_user = {
-            c.full_name.strip().lower(): c
-            for c in candidates
-            if c.full_name
-        }
+        # ----------------------------------------------------
+        # Build name -> [users] map so we can detect
+        # duplicate names among this project's team.
+        # ----------------------------------------------------
+
+        name_to_users: dict[str, list[User]] = {}
+
+        for c in candidates:
+            if not c.full_name:
+                continue
+
+            key = c.full_name.strip().lower()
+            name_to_users.setdefault(key, []).append(c)
 
         known_people = [
             {
@@ -118,16 +133,24 @@ def _save_action_items(
 
             if assigned_name_raw:
 
-                matched = name_to_user.get(
-                    assigned_name_raw.strip().lower()
+                matches = name_to_users.get(
+                    assigned_name_raw.strip().lower(), []
                 )
 
-                if matched:
-                    assigned_user_id = matched.id
+                if len(matches) == 1:
+                    # Unambiguous: exactly one person with
+                    # this name on the project.
+                    assigned_user_id = matches[0].id
+
+                elif len(matches) > 1:
+                    # Ambiguous: multiple people share this
+                    # name. Never guess — force confirmation.
+                    assigned_user_id = None
+                    confidence = "low"
 
             # A task "needs confirmation" when confidence is
             # low, OR when confidence is high but we still
-            # could not match a real user account.
+            # could not match exactly one real user account.
             needs_confirmation = (
                 confidence != "high"
                 or assigned_user_id is None
@@ -158,12 +181,88 @@ def _save_action_items(
         )
 
     except Exception as e:
-
+        db.rollback()
         print(
-            f"[JOBS] Action item extraction/save failed: {e}"
+            f"[JOBS] Action item extraction/save failed: {type(e).__name__}: {e}"
         )
 
 
+# ============================================================
+# ACTION ITEM EMAIL NOTIFICATIONS
+# ============================================================
+
+def _notify_assigned_users(
+    db,
+    project_id: int | None,
+    meeting_id: int | None,
+    document_id: int | None,
+):
+    """
+    Sends an email to every user who was just confidently
+    assigned a new action item from this specific meeting or
+    document. Never raises — a broken email must not fail the
+    ingestion job.
+    """
+
+    try:
+
+        query = db.query(ActionItem).filter(
+            ActionItem.assigned_user_id.isnot(None),
+            ActionItem.needs_confirmation == False,
+        )
+
+        if meeting_id is not None:
+            query = query.filter(ActionItem.meeting_id == meeting_id)
+
+        if document_id is not None:
+            query = query.filter(ActionItem.document_id == document_id)
+
+        new_items = query.all()
+
+        if not new_items:
+            return
+
+        project_name = None
+
+        if project_id:
+            project = db.get(Project, project_id)
+            if project:
+                project_name = project.name
+
+        for item in new_items:
+
+            user = db.get(User, item.assigned_user_id)
+
+            if not user or not user.email:
+                continue
+
+            try:
+                send_task_assigned_email(
+                    to_email=user.email,
+                    full_name=user.full_name,
+                    task_description=item.description,
+                    project_name=project_name,
+                )
+
+                print(
+                    f"[JOBS] Sent task email to {user.email} "
+                    f"for action item {item.id}."
+                )
+
+            except Exception as e:
+
+                print(
+                    f"[JOBS] Failed to send task email to "
+                    f"{user.email}: {e}"
+                )
+
+    except Exception as e:
+
+        print(
+            f"[JOBS] Action item notification step failed: {e}"
+        )
+
+        
 # ============================================================
 # MEETING PROCESSING
 # ============================================================
@@ -649,6 +748,13 @@ def process_meeting(job_id: int):
             created_by=meeting.uploaded_by,
         )
 
+        _notify_assigned_users(
+            db,
+            project_id=meeting.project_id,
+            meeting_id=meeting.id,
+            document_id=None,
+        )
+
         # =====================================================
         # 9. CREATE RAG CHUNKS
         # =====================================================
@@ -934,6 +1040,13 @@ def process_document(job_id: int):
             meeting_id=None,
             document_id=doc.id,
             created_by=doc.uploaded_by,
+        )
+
+        _notify_assigned_users(
+            db,
+            project_id=doc.project_id,
+            meeting_id=None,
+            document_id=doc.id,
         )
 
         # =====================================================

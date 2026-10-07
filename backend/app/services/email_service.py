@@ -69,3 +69,31 @@ def send_password_reset_email(to_email: str, full_name: str, reset_link: str) ->
     </div>
     """
     _send_email(to_email, subject, html)
+    
+def send_task_assigned_email(
+    to_email: str,
+    full_name: str,
+    task_description: str,
+    project_name: str | None,
+) -> None:
+    subject = "You have a new task in Vestige AI"
+
+    if project_name:
+        project_line = f"<p><strong>Project:</strong> {project_name}</p>"
+    else:
+        project_line = ""
+
+    html = f"""
+    <div style="font-family: sans-serif; max-width: 480px; margin: auto;">
+        <h2>New Task Assigned</h2>
+        <p>Hi {full_name},</p>
+        <p>A new task has been assigned to you from a recent meeting or document:</p>
+        {project_line}
+        <p style="background: #f1f5f9; padding: 12px 16px; border-radius: 8px;">
+            {task_description}
+        </p>
+        <p>Log in to Vestige AI to view and update this task.</p>
+        <p style="color: #888; font-size: 12px;">This task was automatically created. If you believe this is a mistake, contact your project manager.</p>
+    </div>
+    """
+    _send_email(to_email, subject, html)

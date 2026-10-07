@@ -142,11 +142,11 @@ export default function MyTasks() {
             {item.description}
           </p>
 
-          {showAssignee && (
-            <p className="text-xs text-slate-500 mt-1">
-              Assigned to: {item.assigned_name || "Unassigned"}
-            </p>
-          )}
+         <p className="text-xs text-slate-500 mt-1">
+  {item.project_name && `Project: ${item.project_name}`}
+  {item.project_name && showAssignee && " · "}
+  {showAssignee && `Assigned to: ${item.assigned_name || "Unassigned"}`}
+</p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">

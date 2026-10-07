@@ -161,13 +161,14 @@ export interface Meeting {
 export interface ActionItem {
   id: number;
   description: string;
-  status: string; // "pending" | "in_progress" | "done"
+  status: string;
   project_id: number | null;
+  project_name: string | null;
   meeting_id: number | null;
   document_id: number | null;
   assigned_user_id: number | null;
   assigned_name: string | null;
-  confidence: string | null; // "high" | "low" | "confirmed"
+  confidence: string | null;
   needs_confirmation: boolean;
   created_at: string;
   updated_at: string;

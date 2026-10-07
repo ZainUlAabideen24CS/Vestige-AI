@@ -41,11 +41,20 @@ def action_item_response(db: Session, item: ActionItem):
     if not assigned_name:
         assigned_name = item.assigned_name_raw
 
+    project_name = None
+
+    if item.project_id:
+        from app.models.project import Project
+        project = db.get(Project, item.project_id)
+        if project:
+            project_name = project.name
+
     return {
         "id": item.id,
         "description": item.description,
         "status": item.status,
         "project_id": item.project_id,
+        "project_name": project_name,
         "meeting_id": item.meeting_id,
         "document_id": item.document_id,
         "assigned_user_id": item.assigned_user_id,
@@ -55,7 +64,6 @@ def action_item_response(db: Session, item: ActionItem):
         "created_at": item.created_at,
         "updated_at": item.updated_at,
     }
-
 
 # ============================================================
 # MY ACTION ITEMS
