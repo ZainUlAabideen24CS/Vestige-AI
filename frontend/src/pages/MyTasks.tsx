@@ -8,7 +8,6 @@ import {
   useConfirmAssignment,
 } from "../api/hooks/useActionItems";
 
-import { useCurrentUser } from "../api/hooks/useCurrentUser";
 import { api } from "../api/clients";
 import type { ActionItem } from "../types";
 
@@ -73,6 +72,7 @@ function ConfirmRow({ item }: { item: ActionItem }) {
       <p className="text-sm text-slate-800">{item.description}</p>
 
       <p className="text-xs text-slate-500">
+        {item.project_name && `Project: ${item.project_name} · `}
         AI suggestion: {item.assigned_name || "No suggestion"}
         {" · "}
         <span className="text-amber-700 font-medium">
@@ -110,15 +110,12 @@ function ConfirmRow({ item }: { item: ActionItem }) {
 }
 
 export default function MyTasks() {
-  const { data: me } = useCurrentUser();
-
   const { data: myItems } = useMyActionItems();
 
-  const isManager =
-    me?.role === "admin" ||
-    me?.role === "project_manager" ||
-    me?.role === "account_manager";
-
+  // No role gating here: the backend already restricts which
+  // projects' items each user can see. If the current user
+  // doesn't manage any project, these will simply come back
+  // empty and the sections won't render.
   const { data: allItems } = useAllActionItems();
   const { data: needsConfirmationItems } = useNeedsConfirmation();
 
@@ -142,11 +139,12 @@ export default function MyTasks() {
             {item.description}
           </p>
 
-         <p className="text-xs text-slate-500 mt-1">
-  {item.project_name && `Project: ${item.project_name}`}
-  {item.project_name && showAssignee && " · "}
-  {showAssignee && `Assigned to: ${item.assigned_name || "Unassigned"}`}
-</p>
+          <p className="text-xs text-slate-500 mt-1">
+            {item.project_name && `Project: ${item.project_name}`}
+            {item.project_name && showAssignee && " · "}
+            {showAssignee &&
+              `Assigned to: ${item.assigned_name || "Unassigned"}`}
+          </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -189,34 +187,28 @@ export default function MyTasks() {
         {myItems?.map((item) => renderTaskCard(item, false))}
       </div>
 
-      {isManager && (
+      {needsConfirmationItems && needsConfirmationItems.length > 0 && (
         <>
-          {needsConfirmationItems && needsConfirmationItems.length > 0 && (
-            <>
-              <h3 className="text-base sm:text-lg font-medium mb-3 mt-8">
-                Needs Your Review
-              </h3>
+          <h3 className="text-base sm:text-lg font-medium mb-3 mt-8">
+            Needs Your Review
+          </h3>
 
-              <div className="space-y-3 mb-8">
-                {needsConfirmationItems.map((item) => (
-                  <ConfirmRow key={item.id} item={item} />
-                ))}
-              </div>
-            </>
-          )}
+          <div className="space-y-3 mb-8">
+            {needsConfirmationItems.map((item) => (
+              <ConfirmRow key={item.id} item={item} />
+            ))}
+          </div>
+        </>
+      )}
 
+      {allItems && allItems.length > 0 && (
+        <>
           <h3 className="text-base sm:text-lg font-medium mb-3 mt-8">
             All Tasks
           </h3>
 
           <div className="space-y-3">
-            {!allItems && <p className="text-sm text-slate-500">Loading...</p>}
-
-            {allItems && allItems.length === 0 && (
-              <p className="text-sm text-slate-500">No tasks found.</p>
-            )}
-
-            {allItems?.map((item) => renderTaskCard(item, true))}
+            {allItems.map((item) => renderTaskCard(item, true))}
           </div>
         </>
       )}

@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from app.core.deps import get_db, get_current_user
 from app.core.permission import (
     accessible_project_ids,
-    can_access_project,
     can_manage_project_members,
 )
 
@@ -65,6 +64,7 @@ def action_item_response(db: Session, item: ActionItem):
         "updated_at": item.updated_at,
     }
 
+
 # ============================================================
 # MY ACTION ITEMS
 # ============================================================
@@ -92,7 +92,7 @@ def my_action_items(
 
 
 # ============================================================
-# ALL ACTION ITEMS (ADMIN / PROJECT MANAGER)
+# ALL ACTION ITEMS (ADMIN / PROJECT MANAGER ONLY)
 # ============================================================
 
 @router.get("")
@@ -103,18 +103,18 @@ def list_action_items(
 ):
     """
     Admin: all action items.
-    Project Manager / Account Manager / Member: only for
-    projects they can access.
+    Project Manager: items only for projects they manage.
+    Employees do not get this list (they use /action-items/mine).
     """
 
     q = db.query(ActionItem)
 
     if project_id is not None:
 
-        if not can_access_project(db, user, project_id):
+        if not can_manage_project_members(db, user, project_id):
             raise HTTPException(
                 status_code=403,
-                detail="You do not have access to this project",
+                detail="You do not have access to this project's tasks",
             )
 
         q = q.filter(ActionItem.project_id == project_id)
@@ -123,12 +123,17 @@ def list_action_items(
 
         if user.role != "admin":
 
-            allowed = accessible_project_ids(db, user)
+            allowed = accessible_project_ids(db, user) or []
 
-            if not allowed:
+            manageable = [
+                pid for pid in allowed
+                if can_manage_project_members(db, user, pid)
+            ]
+
+            if not manageable:
                 return []
 
-            q = q.filter(ActionItem.project_id.in_(allowed))
+            q = q.filter(ActionItem.project_id.in_(manageable))
 
     items = q.order_by(ActionItem.created_at.desc()).all()
 
@@ -252,12 +257,12 @@ def update_status(
 
     is_owner = item.assigned_user_id == user.id
 
-    has_project_access = (
+    is_project_manager = (
         item.project_id is not None
-        and can_access_project(db, user, item.project_id)
+        and can_manage_project_members(db, user, item.project_id)
     )
 
-    if not (is_owner or user.role == "admin" or has_project_access):
+    if not (is_owner or user.role == "admin" or is_project_manager):
         raise HTTPException(
             status_code=403,
             detail="You do not have permission to update this task",
