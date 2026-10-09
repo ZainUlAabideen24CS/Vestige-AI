@@ -1,14 +1,15 @@
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_db, get_current_user
+from app.core.deps import get_db, get_current_user, require_roles
 from app.core.permission import accessible_project_ids
 from app.models.user import User
 from app.models.document import Document
 from app.models.meeting import Meeting
 from app.services.memory.retriever import answer_question
+from app.services.memory.indexing import reindex_all_activity
 from app.schemas.search import (
     AskRequest,
     AskResponse,
@@ -154,3 +155,12 @@ def ask(
     print("=" * 60 + "\n")
 
     return response
+
+@router.post("/reindex-activity")
+def reindex_activity(
+    background: BackgroundTasks,
+    admin: User = Depends(require_roles("admin")),
+):
+    """One-time: index all existing work logs and tasks."""
+    background.add_task(reindex_all_activity)
+    return {"status": "started"}

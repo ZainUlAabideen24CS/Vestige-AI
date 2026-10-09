@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 
 from app.db.session import SessionLocal
@@ -20,6 +19,7 @@ from app.models.project import Project
 from app.models.user import User
 
 from app.services.email_service import send_task_assigned_email
+from app.services.memory.indexing import index_action_item
 
 from app.services.ingestion.chunker import (
     chunk_text,
@@ -30,6 +30,7 @@ from app.services.memory.vector_store import (
     store_chunks,
     delete_document_chunks,
 )
+
 
 # ============================================================
 # ACTION ITEMS HELPER
@@ -44,15 +45,13 @@ def _save_action_items(
     created_by: int | None,
 ):
     """
-    Extracts and saves action items from meeting/document
-    text, matching mentioned names to real user accounts
-    among the project's members (Employees / Project
-    Managers). Anyone else mentioned is treated as a Client
-    by the AI and is never assigned a task.
+    Extracts and saves action items from meeting/document text,
+    makes them searchable, and emails the confidently assigned
+    employees (exactly once per task).
 
     SAFETY: if more than one project member shares the same
-    full name, we never auto-assign by name alone — the task
-    is marked as needing confirmation so a human picks the
+    full name, we never auto-assign by name alone. The task is
+    marked as needing confirmation so a human picks the
     correct person.
     """
 
@@ -62,10 +61,6 @@ def _save_action_items(
     try:
 
         project = db.get(Project, project_id)
-
-        # ----------------------------------------------------
-        # Known internal team: project members + manager
-        # ----------------------------------------------------
 
         member_rows = (
             db.query(ProjectMember.user_id)
@@ -86,11 +81,6 @@ def _save_action_items(
             if member_user_ids
             else []
         )
-
-        # ----------------------------------------------------
-        # Build name -> [users] map so we can detect
-        # duplicate names among this project's team.
-        # ----------------------------------------------------
 
         name_to_users: dict[str, list[User]] = {}
 
@@ -113,10 +103,6 @@ def _save_action_items(
             for c in candidates
         ]
 
-        # ----------------------------------------------------
-        # Extract via Gemini
-        # ----------------------------------------------------
-
         items = extract_action_items(
             text,
             known_people,
@@ -124,6 +110,8 @@ def _save_action_items(
 
         if not items:
             return
+
+        created_items = []
 
         for item in items:
 
@@ -138,19 +126,12 @@ def _save_action_items(
                 )
 
                 if len(matches) == 1:
-                    # Unambiguous: exactly one person with
-                    # this name on the project.
                     assigned_user_id = matches[0].id
 
                 elif len(matches) > 1:
-                    # Ambiguous: multiple people share this
-                    # name. Never guess — force confirmation.
                     assigned_user_id = None
                     confidence = "low"
 
-            # A task "needs confirmation" when confidence is
-            # low, OR when confidence is high but we still
-            # could not match exactly one real user account.
             needs_confirmation = (
                 confidence != "high"
                 or assigned_user_id is None
@@ -172,6 +153,7 @@ def _save_action_items(
             )
 
             db.add(action_item)
+            created_items.append(action_item)
 
         db.commit()
 
@@ -180,10 +162,22 @@ def _save_action_items(
             f"for project {project_id}."
         )
 
+        # Make the new tasks searchable.
+        for action_item in created_items:
+            index_action_item(action_item.id)
+
+        # Email the confidently assigned employees (once).
+        _notify_assigned_users(
+            db,
+            project_id,
+            meeting_id,
+            document_id,
+        )
+
     except Exception as e:
-        db.rollback()
+
         print(
-            f"[JOBS] Action item extraction/save failed: {type(e).__name__}: {e}"
+            f"[JOBS] Action item extraction/save failed: {e}"
         )
 
 
@@ -200,8 +194,8 @@ def _notify_assigned_users(
     """
     Sends an email to every user who was just confidently
     assigned a new action item from this specific meeting or
-    document. Never raises — a broken email must not fail the
-    ingestion job.
+    document. Never raises, because a broken email must not
+    fail the ingestion job.
     """
 
     try:
@@ -262,7 +256,7 @@ def _notify_assigned_users(
             f"[JOBS] Action item notification step failed: {e}"
         )
 
-        
+
 # ============================================================
 # MEETING PROCESSING
 # ============================================================
@@ -287,6 +281,8 @@ def process_meeting(job_id: int):
         Save original transcript
           ↓
         Generate meeting summary
+          ↓
+        Extract action items (+ index + email)
           ↓
         Create RAG chunks
           ↓
@@ -731,8 +727,12 @@ def process_meeting(job_id: int):
         job.progress = 70
         db.commit()
 
-                # =====================================================
+        # =====================================================
         # 8C. EXTRACT ACTION ITEMS
+        # =====================================================
+        #
+        # _save_action_items also indexes the new tasks for
+        # search and sends the assignment emails (once).
         # =====================================================
 
         print(
@@ -746,13 +746,6 @@ def process_meeting(job_id: int):
             meeting_id=meeting.id,
             document_id=None,
             created_by=meeting.uploaded_by,
-        )
-
-        _notify_assigned_users(
-            db,
-            project_id=meeting.project_id,
-            meeting_id=meeting.id,
-            document_id=None,
         )
 
         # =====================================================
@@ -924,6 +917,8 @@ def process_document(job_id: int):
           ↓
         Generate summary
           ↓
+        Extract action items (+ index + email)
+          ↓
         Chunk
           ↓
         Embeddings
@@ -1025,8 +1020,12 @@ def process_document(job_id: int):
 
         db.commit()
 
-                # =====================================================
+        # =====================================================
         # EXTRACT ACTION ITEMS
+        # =====================================================
+        #
+        # _save_action_items also indexes the new tasks for
+        # search and sends the assignment emails (once).
         # =====================================================
 
         print(
@@ -1040,13 +1039,6 @@ def process_document(job_id: int):
             meeting_id=None,
             document_id=doc.id,
             created_by=doc.uploaded_by,
-        )
-
-        _notify_assigned_users(
-            db,
-            project_id=doc.project_id,
-            meeting_id=None,
-            document_id=doc.id,
         )
 
         # =====================================================
@@ -1364,4 +1356,4 @@ def reembed_meeting(meeting_id: int):
 
     finally:
 
-        db.close() 
+        db.close()

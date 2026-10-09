@@ -1,11 +1,17 @@
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import datetime
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from app.core.deps import get_db, get_current_user, require_roles
 from app.core.security import hash_password
 from app.models.user import User
+from app.models.project import Project
+from app.models.project_member import ProjectMember
 from app.schemas.user import UserOut, AdminCreateUser
 from app.services.email_service import send_welcome_email
+from app.services.task_handover import release_open_tasks
+from app.services.memory.indexing import index_action_item
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -89,3 +95,66 @@ def update_role(
     db.commit()
     db.refresh(target)
     return target
+
+@router.patch("/{user_id}/deactivate")
+def deactivate_user(
+    user_id: int,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_roles("admin")),
+):
+    """
+    Employee left the company. Blocks login immediately, removes
+    them from every project (all search access ends), and moves
+    their open tasks to "Needs Your Review".
+    """
+
+    target = db.get(User, user_id)
+
+    if not target:
+        raise HTTPException(404, "User not found")
+
+    if target.id == admin.id:
+        raise HTTPException(400, "You cannot deactivate yourself")
+
+    if not target.is_active:
+        raise HTTPException(400, "User is already inactive")
+
+    managed_projects = [
+        {"id": p.id, "name": p.name}
+        for p in db.query(Project.id, Project.name)
+        .filter(Project.manager_id == target.id)
+        .all()
+    ]
+
+    target.is_active = False
+    target.reset_token = None
+    target.reset_token_expires = None
+
+    now = datetime.utcnow()
+
+    memberships = (
+        db.query(ProjectMember)
+        .filter(ProjectMember.user_id == user_id)
+        .filter(ProjectMember.removed_at.is_(None))
+        .all()
+    )
+
+    for membership in memberships:
+        membership.removed_at = now
+
+    released_ids = release_open_tasks(db, user_id)
+
+    db.commit()
+
+    for task_id in released_ids:
+        background.add_task(index_action_item, task_id)
+
+    return {
+        "message": "User deactivated",
+        "user_id": user_id,
+        "projects_removed_from": len(memberships),
+        "tasks_released": len(released_ids),
+        # If this person managed projects, assign a new manager.
+        "manages_projects": managed_projects,
+    }

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,8 @@ from app.core.permission import (
 from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.user import User
+from app.services.task_handover import release_open_tasks
+from app.services.memory.indexing import index_action_item
 
 
 router = APIRouter(
@@ -373,54 +375,26 @@ def assign_project_member(
 def remove_project_member(
     project_id: int,
     user_id: int,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """
-    Remove an employee from a project.
-
-    The membership record is preserved.
-    removed_at is populated instead of deleting the record.
-
-    Only:
-        - admin
-        - actual project manager
-
-    can perform this action.
+    Soft-remove an employee from a project. Their access ends
+    immediately, and their open tasks on this project move to
+    "Needs Your Review" for the manager to reassign.
     """
 
-    # ---------------------------------------------------------
-    # Check management permission
-    # ---------------------------------------------------------
-
-    if not can_manage_project_members(
-        db,
-        user,
-        project_id,
-    ):
+    if not can_manage_project_members(db, user, project_id):
         raise HTTPException(
             status_code=403,
             detail="Only the project manager can manage project members",
         )
 
-    # ---------------------------------------------------------
-    # Get project
-    # ---------------------------------------------------------
-
-    project = db.get(
-        Project,
-        project_id,
-    )
+    project = db.get(Project, project_id)
 
     if not project:
-        raise HTTPException(
-            status_code=404,
-            detail="Project not found",
-        )
-
-    # ---------------------------------------------------------
-    # Never remove the actual project manager
-    # ---------------------------------------------------------
+        raise HTTPException(status_code=404, detail="Project not found")
 
     if project.manager_id == user_id:
         raise HTTPException(
@@ -428,21 +402,11 @@ def remove_project_member(
             detail="Project manager cannot be removed from the project",
         )
 
-    # ---------------------------------------------------------
-    # Find active membership
-    # ---------------------------------------------------------
-
     membership = (
         db.query(ProjectMember)
-        .filter(
-            ProjectMember.project_id == project_id
-        )
-        .filter(
-            ProjectMember.user_id == user_id
-        )
-        .filter(
-            ProjectMember.removed_at.is_(None)
-        )
+        .filter(ProjectMember.project_id == project_id)
+        .filter(ProjectMember.user_id == user_id)
+        .filter(ProjectMember.removed_at.is_(None))
         .first()
     )
 
@@ -452,16 +416,18 @@ def remove_project_member(
             detail="Active project membership not found",
         )
 
-    # ---------------------------------------------------------
-    # Soft remove
-    # ---------------------------------------------------------
-
     membership.removed_at = datetime.utcnow()
 
+    released_ids = release_open_tasks(db, user_id, project_id)
+
     db.commit()
+
+    for task_id in released_ids:
+        background.add_task(index_action_item, task_id)
 
     return {
         "message": "Employee removed from project",
         "project_id": project_id,
         "user_id": user_id,
+        "tasks_released": len(released_ids),
     }

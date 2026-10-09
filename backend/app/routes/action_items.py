@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -11,7 +11,10 @@ from app.core.permission import (
 )
 
 from app.models.user import User
+from app.models.project import Project
+from app.models.project_member import ProjectMember
 from app.models.action_item import ActionItem
+from app.services.memory.indexing import index_action_item
 
 
 router = APIRouter(
@@ -198,10 +201,27 @@ def list_needs_confirmation(
 # CONFIRM ASSIGNMENT (ADMIN / PROJECT MANAGER)
 # ============================================================
 
+def _is_active_team_member(db: Session, project_id: int, user_id: int) -> bool:
+    project = db.get(Project, project_id)
+
+    if project and project.manager_id == user_id:
+        return True
+
+    return (
+        db.query(ProjectMember)
+        .filter(ProjectMember.project_id == project_id)
+        .filter(ProjectMember.user_id == user_id)
+        .filter(ProjectMember.removed_at.is_(None))
+        .first()
+        is not None
+    )
+
+
 @router.patch("/{item_id}/confirm")
 def confirm_assignment(
     item_id: int,
     payload: ConfirmAssignment,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -221,8 +241,14 @@ def confirm_assignment(
 
     assigned_user = db.get(User, payload.assigned_user_id)
 
-    if not assigned_user:
-        raise HTTPException(status_code=400, detail="User not found")
+    if not assigned_user or not assigned_user.is_active:
+        raise HTTPException(status_code=400, detail="User not found or inactive")
+
+    if not _is_active_team_member(db, item.project_id, assigned_user.id):
+        raise HTTPException(
+            status_code=400,
+            detail="This user is not an active member of the project",
+        )
 
     item.assigned_user_id = payload.assigned_user_id
     item.needs_confirmation = False
@@ -232,8 +258,9 @@ def confirm_assignment(
 
     db.commit()
 
-    return action_item_response(db, item)
+    background.add_task(index_action_item, item.id)
 
+    return action_item_response(db, item)
 
 # ============================================================
 # UPDATE STATUS
@@ -243,6 +270,7 @@ def confirm_assignment(
 def update_status(
     item_id: int,
     payload: StatusUpdate,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -272,5 +300,7 @@ def update_status(
     item.updated_at = datetime.now(timezone.utc)
 
     db.commit()
+
+    background.add_task(index_action_item, item.id)
 
     return action_item_response(db, item)

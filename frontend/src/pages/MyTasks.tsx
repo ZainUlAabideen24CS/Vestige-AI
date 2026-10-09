@@ -28,6 +28,11 @@ interface ProjectMemberOption {
   full_name: string;
 }
 
+interface ApiMember {
+  user_id: number;
+  full_name: string;
+}
+
 function ConfirmRow({ item }: { item: ActionItem }) {
   const confirmAssignment = useConfirmAssignment();
 
@@ -35,24 +40,27 @@ function ConfirmRow({ item }: { item: ActionItem }) {
   const [members, setMembers] = useState<ProjectMemberOption[] | null>(null);
   const [loadingMembers, setLoadingMembers] = useState(false);
 
+  const isReleased = item.confidence === "released";
+
   async function loadMembers() {
     if (members || loadingMembers || !item.project_id) return;
 
     setLoadingMembers(true);
 
     try {
-      const res = await api.get(
-        `/projects/${item.project_id}/members`
-      );
+      const res = await api.get(`/projects/${item.project_id}/members`);
 
-      const list = (res.data?.members ?? []).map((m: any) => ({
+      const list: ProjectMemberOption[] = (
+        (res.data?.members ?? []) as ApiMember[]
+      ).map((m) => ({
         user_id: m.user_id,
         full_name: m.full_name,
       }));
 
       setMembers(list);
     } catch {
-      setMembers([]);
+      // Leave members as null so it retries on next focus
+      setMembers(null);
     } finally {
       setLoadingMembers(false);
     }
@@ -67,16 +75,22 @@ function ConfirmRow({ item }: { item: ActionItem }) {
     });
   }
 
+  // For released items, don't offer the previous assignee again
+  const options = isReleased
+    ? members?.filter((m) => m.full_name !== item.assigned_name)
+    : members;
+
   return (
     <div className="bg-white border border-amber-200 bg-amber-50/40 rounded-xl p-4 space-y-3">
-      <p className="text-sm text-slate-800">{item.description}</p>
+      <p className="text-sm text-slate-800 break-words">{item.description}</p>
 
       <p className="text-xs text-slate-500">
         {item.project_name && `Project: ${item.project_name} · `}
-        AI suggestion: {item.assigned_name || "No suggestion"}
+        {isReleased ? "Previously assigned to" : "AI suggestion"}:{" "}
+        {item.assigned_name || "No suggestion"}
         {" · "}
         <span className="text-amber-700 font-medium">
-          Needs confirmation
+          {isReleased ? "Needs reassignment" : "Needs confirmation"}
         </span>
       </p>
 
@@ -90,7 +104,7 @@ function ConfirmRow({ item }: { item: ActionItem }) {
           <option value="">
             {loadingMembers ? "Loading members..." : "Select employee"}
           </option>
-          {members?.map((m) => (
+          {options?.map((m) => (
             <option key={m.user_id} value={m.user_id}>
               {m.full_name}
             </option>
@@ -125,10 +139,16 @@ export default function MyTasks() {
     updateStatus.mutate({ id, status });
   }
 
-  function renderTaskCard(
-    item: ActionItem,
-    showAssignee: boolean
-  ) {
+  function renderTaskCard(item: ActionItem, showAssignee: boolean) {
+        const meta: string[] = [];
+    if (item.project_name) meta.push(`Project: ${item.project_name}`);
+    if (showAssignee) {
+      meta.push(
+        item.needs_confirmation
+          ? "Awaiting assignment"
+          : `Assigned to: ${item.assigned_name || "Unassigned"}`
+      );
+    }
     return (
       <div
         key={item.id}
@@ -139,12 +159,9 @@ export default function MyTasks() {
             {item.description}
           </p>
 
-          <p className="text-xs text-slate-500 mt-1">
-            {item.project_name && `Project: ${item.project_name}`}
-            {item.project_name && showAssignee && " · "}
-            {showAssignee &&
-              `Assigned to: ${item.assigned_name || "Unassigned"}`}
-          </p>
+          {meta.length > 0 && (
+            <p className="text-xs text-slate-500 mt-1">{meta.join(" · ")}</p>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">

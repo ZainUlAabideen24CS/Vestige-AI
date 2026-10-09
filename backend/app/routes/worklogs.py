@@ -1,5 +1,5 @@
 from datetime import date
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.core.deps import get_db, get_current_user
 from app.core.permission import accessible_project_ids
@@ -7,6 +7,7 @@ from app.models.worklog import WorkLog
 from app.models.project import Project
 from app.models.user import User
 from app.schemas.worklog import WorkLogCreate, WorkLogUpdate, WorkLogOut
+from app.services.memory.indexing import index_worklog
 
 router = APIRouter(prefix="/worklogs", tags=["worklogs"])
 
@@ -70,6 +71,7 @@ def list_worklogs(
 @router.post("", response_model=WorkLogOut, status_code=201)
 def create_worklog(
     payload: WorkLogCreate,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -84,6 +86,9 @@ def create_worklog(
     db.add(log)
     db.commit()
     db.refresh(log)
+
+    background.add_task(index_worklog, log.id)
+
     return enrich(db, [log])[0]
 
 
@@ -91,6 +96,7 @@ def create_worklog(
 def update_worklog(
     log_id: int,
     payload: WorkLogUpdate,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -106,12 +112,16 @@ def update_worklog(
 
     db.commit()
     db.refresh(log)
+
+    background.add_task(index_worklog, log.id)
+
     return enrich(db, [log])[0]
 
 
 @router.delete("/{log_id}", status_code=204)
 def delete_worklog(
     log_id: int,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -124,3 +134,6 @@ def delete_worklog(
 
     db.delete(log)
     db.commit()
+
+    # Row is gone, so this removes its vector from search.
+    background.add_task(index_worklog, log_id)
