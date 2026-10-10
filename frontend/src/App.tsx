@@ -9,6 +9,7 @@ import Projects from "./pages/Projects";
 import ProjectDetail from "./pages/ProjectDetail";
 import Ingest from "./pages/Ingest";
 import RequireAuth from "./components/RequireAuth";
+import RouteTitle from "./components/RouteTitle";
 import Search from "./pages/Search";
 import Dashboard from "./pages/Dashboard";
 import WorkLogs from "./pages/WorkLogs";
@@ -18,19 +19,21 @@ import MyTasks from "./pages/MyTasks";
 export default function App() {
   return (
     <BrowserRouter>
+      <RouteTitle />
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
 
         <Route
-  path="/set-new-password"
-  element={
-    <RequireAuth withLayout={false}>
-      <SetNewPassword />
-    </RequireAuth>
-  }
-/>
+          path="/set-new-password"
+          element={
+            <RequireAuth withLayout={false}>
+              <SetNewPassword />
+            </RequireAuth>
+          }
+        />
+
         <Route
           path="/clients"
           element={
@@ -104,21 +107,22 @@ export default function App() {
         />
 
         <Route
-  path="/members"
-  element={
-    <RequireAuth>
-      <Members />
-    </RequireAuth>
-  }
-/>
-      <Route
-  path="/my-tasks"
-  element={
-    <RequireAuth>
-      <MyTasks />
-    </RequireAuth>
-  }
-/>
+          path="/members"
+          element={
+            <RequireAuth>
+              <Members />
+            </RequireAuth>
+          }
+        />
+
+        <Route
+          path="/my-tasks"
+          element={
+            <RequireAuth>
+              <MyTasks />
+            </RequireAuth>
+          }
+        />
 
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
