@@ -1,4 +1,6 @@
 import smtplib
+import socket
+import time
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
@@ -11,11 +13,41 @@ from app.core.config import (
 )
 
 
+# Gmail sometimes answers "451 4.3.0 temporarily rejected" for a
+# perfectly valid message. That is a temporary (4xx) condition and
+# the correct response is to try again after a short wait.
+_MAX_ATTEMPTS = 3
+_RETRY_DELAYS_SECONDS = (5, 15)  # wait before attempt 2 and attempt 3
+_SMTP_TIMEOUT_SECONDS = 30
+
+
+def _is_temporary_failure(exc: Exception) -> bool:
+    """True when retrying can help (4xx replies, dropped connections)."""
+
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        codes = [v[0] for v in exc.recipients.values()]
+        return bool(codes) and all(400 <= c < 500 for c in codes)
+
+    if isinstance(exc, smtplib.SMTPResponseException):
+        return 400 <= exc.smtp_code < 500
+
+    return isinstance(
+        exc,
+        (
+            smtplib.SMTPServerDisconnected,
+            socket.timeout,
+            TimeoutError,
+            ConnectionError,
+        ),
+    )
+
+
 def _send_email(to_email: str, subject: str, html_body: str) -> None:
     """
-    Sends an HTML email via SMTP. Raises on failure so callers can
-    decide how to handle/report the error (the caller should not let
-    a broken email silently block user creation, for example).
+    Sends an HTML email via SMTP. Retries temporary failures a couple
+    of times. Raises on final failure so callers can decide how to
+    handle/report the error (the caller should not let a broken email
+    silently block user creation, for example).
     """
 
     if not SMTP_USERNAME or not SMTP_PASSWORD:
@@ -30,10 +62,36 @@ def _send_email(to_email: str, subject: str, html_body: str) -> None:
 
     msg.attach(MIMEText(html_body, "html"))
 
-    with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as server:
-        server.starttls()
-        server.login(SMTP_USERNAME, SMTP_PASSWORD)
-        server.sendmail(SMTP_USERNAME, [to_email], msg.as_string())
+    for attempt in range(1, _MAX_ATTEMPTS + 1):
+
+        try:
+            with smtplib.SMTP(
+                SMTP_HOST,
+                SMTP_PORT,
+                timeout=_SMTP_TIMEOUT_SECONDS,
+            ) as server:
+                server.starttls()
+                server.login(SMTP_USERNAME, SMTP_PASSWORD)
+                server.sendmail(SMTP_USERNAME, [to_email], msg.as_string())
+
+            return
+
+        except Exception as exc:
+
+            if attempt < _MAX_ATTEMPTS and _is_temporary_failure(exc):
+
+                wait = _RETRY_DELAYS_SECONDS[attempt - 1]
+
+                print(
+                    f"[email] Temporary failure sending to {to_email} "
+                    f"(attempt {attempt}/{_MAX_ATTEMPTS}): {exc}. "
+                    f"Retrying in {wait}s..."
+                )
+
+                time.sleep(wait)
+                continue
+
+            raise
 
 
 def send_welcome_email(to_email: str, full_name: str, temp_password: str) -> None:
@@ -69,7 +127,8 @@ def send_password_reset_email(to_email: str, full_name: str, reset_link: str) ->
     </div>
     """
     _send_email(to_email, subject, html)
-    
+
+
 def send_task_assigned_email(
     to_email: str,
     full_name: str,
