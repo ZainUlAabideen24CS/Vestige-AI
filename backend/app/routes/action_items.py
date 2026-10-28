@@ -15,6 +15,7 @@ from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.action_item import ActionItem
 from app.services.memory.indexing import index_action_item
+from app.services.task_notifications import notify_task_assigned
 
 
 router = APIRouter(
@@ -250,6 +251,14 @@ def confirm_assignment(
             detail="This user is not an active member of the project",
         )
 
+    # Email only when the owner really changes (or the task was
+    # still waiting for an owner), so re-confirming the same person
+    # does not send a second email.
+    should_notify = (
+        item.needs_confirmation
+        or item.assigned_user_id != assigned_user.id
+    )
+
     item.assigned_user_id = payload.assigned_user_id
     item.needs_confirmation = False
     item.confidence = "confirmed"
@@ -259,6 +268,9 @@ def confirm_assignment(
     db.commit()
 
     background.add_task(index_action_item, item.id)
+
+    if should_notify:
+        background.add_task(notify_task_assigned, item.id)
 
     return action_item_response(db, item)
 
