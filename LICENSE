@@ -1,0 +1,124 @@
+VESTIGE AI NON-COMMERCIAL MODIFICATION LICENSE
+Version 1.0
+
+Copyright (c) 2026 Zain Ul Aabideen
+
+IMPORTANT: This is a custom source-available license. It is not the MIT
+License and is not an OSI-approved open-source license.
+
+1. DEFINITIONS
+
+"Software" means the Vestige AI source code, documentation, and other
+project materials distributed with this license.
+
+"Copyright Holder" means Zain Ul Aabideen, the original copyright holder
+of Vestige AI.
+
+"Non-Commercial" means use that is not primarily intended for or directed
+toward commercial advantage or monetary compensation. Use by a business,
+company, client, or organization in its operations is considered commercial
+use, even if no separate fee is charged for the Software.
+
+"Attribution" means retaining the original project name and copyright
+notice, identifying the original project as Vestige AI by Zain Ul Aabideen,
+and providing a link to the original repository where reasonably possible.
+
+2. PERMITTED USE
+
+Subject to the conditions in this license, the Copyright Holder grants
+you a non-exclusive, worldwide, royalty-free, revocable only as provided
+by applicable law, permission to:
+
+a. View, study, and learn from the Software.
+b. Run and use the Software for personal, non-commercial purposes.
+c. Use the Software for non-commercial educational and research purposes.
+d. Modify the Software and create derivative versions for non-commercial
+   purposes.
+e. Display screenshots, demonstrations, or descriptions of your permitted
+   modifications in a personal or educational portfolio, provided that
+   you give Attribution and do not claim to be the original creator of
+   Vestige AI.
+f. Submit modifications to the original Vestige AI repository through
+   issues or pull requests.
+
+3. CONDITIONS
+
+When exercising the permissions above, you must:
+
+a. Preserve this license and the original copyright notice in copies of
+   the Software that you share.
+b. Give clear Attribution to the original Vestige AI project and its
+   original creator, Zain Ul Aabideen.
+c. Clearly identify your own modifications and must not misrepresent
+   yourself as the original creator or sole author of Vestige AI.
+d. Apply this same license to any copy or modified version of the
+   Software that you redistribute for permitted non-commercial purposes.
+e. Avoid publishing confidential information, credentials, private
+   meeting recordings, or personal data belonging to others.
+
+4. RESTRICTIONS
+
+Without prior written permission from the Copyright Holder, you may not:
+
+a. Sell, sublicense for a fee, or otherwise commercially exploit the
+   Software or a modified version of it.
+b. Use the Software or a modified version in a commercial product,
+   service, business, client project, or organizational operation.
+c. Offer the Software or a modified version as a paid service, hosted
+   service, SaaS product, or paid implementation.
+d. Commercially distribute, bundle, or include the Software or a
+   modified version in a product or service for which payment or other
+   commercial benefit is received.
+e. Remove or alter the original copyright notice or Attribution in a way
+   that misrepresents the origin or ownership of the Software.
+
+A public portfolio demonstration permitted by Section 2(e) is not, by
+itself, permission to offer the Software as a commercial product or service.
+
+5. CONTRIBUTIONS
+
+Unless a separate written agreement says otherwise, each contributor
+retains ownership of the original work they contribute. By submitting
+a contribution to the official Vestige AI repository, the contributor
+grants the Copyright Holder a perpetual, worldwide, non-exclusive,
+royalty-free license to use, reproduce, modify, publish, distribute,
+and sublicense that contribution as part of Vestige AI, including under
+different licensing terms.
+
+Contributors must have the right to submit their contributions and must
+not include third-party material unless it is compatible with the
+project's licensing terms.
+
+6. THIRD-PARTY MATERIAL
+
+This license applies only to material owned by the Copyright Holder and
+distributed as part of Vestige AI. Third-party libraries, models, APIs,
+datasets, fonts, and other dependencies remain subject to their own
+licenses and terms. This license does not grant rights to those materials.
+
+7. NO WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES,
+OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE, TO THE EXTENT
+PERMITTED BY APPLICABLE LAW.
+
+8. PERMISSION FOR COMMERCIAL USE
+
+To request commercial use, resale, commercial redistribution, or another
+permission not granted by this license, contact the Copyright Holder and
+obtain written permission before engaging in that activity.
+
+9. TERMINATION
+
+If you violate this license, the permissions granted to you terminate
+to the extent permitted by applicable law. Your rights may be reinstated
+if the violation is cured and the Copyright Holder agrees in writing.
+
+10. GOVERNING LAW
+
+This license is subject to applicable law. If any provision is found
+unenforceable, the remaining provisions will continue to apply to the
+extent permitted by law.
